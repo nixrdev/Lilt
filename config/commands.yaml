@@ -112,6 +112,17 @@
     - open nautilus
   exec: "nautilus &"
 
+- name: open vscode
+  aliases:
+    - launch vscode
+    - open code
+    - start vscode
+    - open visual studio code
+    - launch code
+    - code editor
+    - open ide
+  exec: "code &"
+
 
 # ═════════════════════════════════════════════════════════════════════════════
 # NETWORK & SYSTEM INFO

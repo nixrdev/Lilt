@@ -2,8 +2,8 @@ package executor
 
 import (
 	"bytes"
-	"context"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -12,7 +12,11 @@ import (
 	"time"
 )
 
-const cmdTimeout = 15 * time.Second
+// guiAppDetachThreshold is how long we wait for a command before assuming
+// it is a long-running GUI app and returning early so the pipeline doesn't
+// block.  Commands that finish faster than this (e.g.  show ip, volume up)
+// still have their stdout/stderr captured normally.
+const guiAppDetachThreshold = 2 * time.Second
 
 // commandNotFoundRe matches bash's "command not found" stderr output.
 // It handles both simple and "line N:" prefixed variants.
@@ -129,32 +133,62 @@ func isBuiltin(tok string) bool {
 }
 
 func (a *ShellAction) Execute() error {
-	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, "bash", "-c", a.command)
+	cmd := exec.Command("bash", "-c", a.command)
 	cmd.Env = os.Environ()
 
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	err := cmd.Run()
-	if ctx.Err() == context.DeadlineExceeded {
-		return fmt.Errorf("command timed out after %s (stdout: %q, stderr: %q)", cmdTimeout, stdout.String(), stderr.String())
-	}
+	// Use pipes instead of direct buffers so we can detach from a long-running
+	// process without causing a pipe-buffer deadlock.
+	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
-		// If bash reports "command not found", surface a clean message.
-		if missing := extractMissingCommand(stderr.String()); missing != "" {
-			return fmt.Errorf("command not found: %s", missing)
+		return fmt.Errorf("stdout pipe: %w", err)
+	}
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return fmt.Errorf("stderr pipe: %w", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	go io.Copy(&stdout, stdoutPipe)
+	go io.Copy(&stderr, stderrPipe)
+
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+
+	// If the user explicitly backgrounded the command with "&", bash returns
+	// immediately and we don't need to wait.
+	if strings.HasSuffix(strings.TrimSpace(a.command), "&") {
+		return nil
+	}
+
+	// Wait for completion.  Quick commands (show ip, volume up, playerctl)
+	// finish within milliseconds and we capture their output.  Long-running
+	// GUI apps (spotify, firefox when "&" is forgotten) are detected after
+	// guiAppDetachThreshold and returned early so the pipeline never blocks.
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Wait()
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			// If bash reports "command not found", surface a clean message.
+			if missing := extractMissingCommand(stderr.String()); missing != "" {
+				return fmt.Errorf("command not found: %s", missing)
+			}
+			return fmt.Errorf("%w (stdout: %q, stderr: %q)", err, stdout.String(), stderr.String())
 		}
-		return fmt.Errorf("%w (stdout: %q, stderr: %q)", err, stdout.String(), stderr.String())
+		if out := strings.TrimSpace(stdout.String()); out != "" {
+			log.Printf("[exec] %s stdout: %s", a.name, out)
+		}
+		if out := strings.TrimSpace(stderr.String()); out != "" {
+			log.Printf("[exec] %s stderr: %s", a.name, out)
+		}
+		return nil
+
+	case <-time.After(guiAppDetachThreshold):
+		log.Printf("[exec] %s still running after %v, detaching from pipeline", a.name, guiAppDetachThreshold)
+		return nil
 	}
-	if out := strings.TrimSpace(stdout.String()); out != "" {
-		log.Printf("[exec] %s stdout: %s", a.name, out)
-	}
-	if out := strings.TrimSpace(stderr.String()); out != "" {
-		log.Printf("[exec] %s stderr: %s", a.name, out)
-	}
-	return nil
 }
