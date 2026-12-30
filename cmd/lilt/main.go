@@ -8,21 +8,21 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/dawgdevv/voxctrl/internal/audio"
-	"github.com/dawgdevv/voxctrl/internal/executor"
-	"github.com/dawgdevv/voxctrl/internal/hotkey"
-	"github.com/dawgdevv/voxctrl/internal/intent"
-	"github.com/dawgdevv/voxctrl/internal/session"
-	"github.com/dawgdevv/voxctrl/internal/stt"
-	"github.com/dawgdevv/voxctrl/internal/tray"
+	"github.com/nixrdev/Lilt/internal/audio"
+	"github.com/nixrdev/Lilt/internal/executor"
+	"github.com/nixrdev/Lilt/internal/hotkey"
+	"github.com/nixrdev/Lilt/internal/intent"
+	"github.com/nixrdev/Lilt/internal/session"
+	"github.com/nixrdev/Lilt/internal/stt"
+	"github.com/nixrdev/Lilt/internal/tray"
 )
 
 func main() {
-	log.Println("[VoxCtrl] Starting daemon...")
+	log.Println("[Lilt] Starting daemon...")
 
 	// ── Config from environment ──────────────────────────────────────────────
-	inputDevice := os.Getenv("VOXCTRL_DEVICE")
-	alsaDevice := os.Getenv("VOXCTRL_ALSA_DEVICE")
+	inputDevice := os.Getenv("LILT_DEVICE")
+	alsaDevice := os.Getenv("LILT_ALSA_DEVICE")
 
 	// ── System Tray (replaces notify-send) ───────────────────────────────────
 	trayMgr := tray.New()
@@ -31,23 +31,23 @@ func main() {
 	// ── Initialize subsystems ────────────────────────────────────────────────
 	store, err := session.NewStore()
 	if err != nil {
-		log.Fatalf("[VoxCtrl] Failed to init session store: %v", err)
+		log.Fatalf("[Lilt] Failed to init session store: %v", err)
 	}
 	defer store.Close()
 
 	registry, err := intent.NewRegistry("config/commands.yaml")
 	if err != nil {
-		log.Fatalf("[VoxCtrl] Failed to load command registry: %v", err)
+		log.Fatalf("[Lilt] Failed to load command registry: %v", err)
 	}
 
 	parser := intent.NewParser(registry)
 	runner := executor.NewRunner(trayMgr)
 
 	// ── Transcriber: prefer resident whisper-server, fall back to CLI ─────────
-	modelPath := envWithDefault("VOXCTRL_MODEL", "/usr/local/share/whisper/ggml-base.en.bin")
-	threads := envIntWithDefault("VOXCTRL_WHISPER_THREADS", runtime.NumCPU())
-	beamSize := envIntWithDefault("VOXCTRL_WHISPER_BEAM", 1)
-	gpuLayers := envIntWithDefault("VOXCTRL_GPU_LAYERS", 0)
+	modelPath := envWithDefault("LILT_MODEL", "/usr/local/share/whisper/ggml-base.en.bin")
+	threads := envIntWithDefault("LILT_WHISPER_THREADS", runtime.NumCPU())
+	beamSize := envIntWithDefault("LILT_WHISPER_BEAM", 1)
+	gpuLayers := envIntWithDefault("LILT_GPU_LAYERS", 0)
 
 	var transcriber stt.Transcriber
 
@@ -75,10 +75,10 @@ func main() {
 	// ── Hotkey listener ───────────────────────────────────────────────────────
 	hk, err := hotkey.NewListener(hotkeyPress, hotkeyRelease, inputDevice)
 	if err != nil {
-		log.Fatalf("[VoxCtrl] Hotkey init failed: %v\n"+
+		log.Fatalf("[Lilt] Hotkey init failed: %v\n"+
 			"Hint: make sure you are in the 'input' group:\n"+
 			"  sudo usermod -aG input $USER  (then log out and back in)\n"+
-			"Or set VOXCTRL_DEVICE=/dev/input/eventX manually.", err)
+			"Or set LILT_DEVICE=/dev/input/eventX manually.", err)
 	}
 	go hk.Listen()
 
@@ -164,8 +164,8 @@ func main() {
 	}()
 
 	// ── Ready ─────────────────────────────────────────────────────────────────
-	trayMgr.Logf("VoxCtrl ready — hold Ctrl+Alt to speak")
-	log.Println("[VoxCtrl] Daemon running. Ctrl+C to stop.")
+	trayMgr.Logf("Lilt ready — hold Ctrl+Alt to speak")
+	log.Println("[Lilt] Daemon running. Ctrl+C to stop.")
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -175,7 +175,7 @@ func main() {
 	case <-trayMgr.WaitForQuit():
 	}
 
-	log.Println("[VoxCtrl] Shutting down.")
+	log.Println("[Lilt] Shutting down.")
 }
 
 func envWithDefault(key, def string) string {

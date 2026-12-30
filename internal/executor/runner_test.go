@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/dawgdevv/voxctrl/internal/tray"
+	"github.com/nixrdev/Lilt/internal/tray"
 )
 
 type mockAction struct {

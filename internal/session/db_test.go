@@ -8,7 +8,7 @@ import (
 )
 
 func TestNewStore(t *testing.T) {
-	tmpDir := filepath.Join(t.TempDir(), "voxctrl")
+	tmpDir := filepath.Join(t.TempDir(), "lilt")
 	t.Setenv("HOME", tmpDir)
 
 	store, err := NewStore()
@@ -17,7 +17,7 @@ func TestNewStore(t *testing.T) {
 	}
 	defer store.Close()
 
-	dbPath := filepath.Join(tmpDir, ".local", "share", "voxctrl", "sessions.db")
+	dbPath := filepath.Join(tmpDir, ".local", "share", "lilt", "sessions.db")
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		t.Fatalf("expected db file to be created at %s", dbPath)
 	}
@@ -46,7 +46,7 @@ func TestEntryFinishError(t *testing.T) {
 }
 
 func TestStoreSaveAndRetrieve(t *testing.T) {
-	tmpDir := filepath.Join(t.TempDir(), "voxctrl")
+	tmpDir := filepath.Join(t.TempDir(), "lilt")
 	t.Setenv("HOME", tmpDir)
 
 	store, err := NewStore()

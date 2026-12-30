@@ -3,7 +3,7 @@ package executor
 import (
 	"log"
 
-	"github.com/dawgdevv/voxctrl/internal/tray"
+	"github.com/nixrdev/Lilt/internal/tray"
 )
 
 type Runner struct {

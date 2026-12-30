@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# VoxCtrl Integration Test Script
+# Lilt Integration Test Script
 # Tests each subsystem independently before full daemon launch
 
 set -e
-REPO="/home/nishant-raj/Develop/projects/voxctrl"
+REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 WHISPER_MODEL="/usr/local/share/whisper/ggml-base.en.bin"
 
 echo "═══════════════════════════════════════════════════════════════"
-echo "  VoxCtrl Component Test Suite"
+echo "  Lilt Component Test Suite"
 echo "═══════════════════════════════════════════════════════════════"
 echo ""
 
@@ -25,8 +25,8 @@ echo ""
 # ── 2. Build ───────────────────────────────────────────────────
 echo "▶ Phase 2: Build Binary"
 cd "$REPO"
-go build -o voxctrl ./cmd/voxctrl
-echo "  ✅ Binary built: $(ls -lh voxctrl | awk '{print $5}')"
+go build -o lilt ./cmd/lilt
+echo "  ✅ Binary built: $(ls -lh lilt | awk '{print $5}')"
 echo ""
 
 # ── 3. Audio Device Check ──────────────────────────────────────
@@ -43,9 +43,9 @@ echo ""
 # ── 4. Test Audio Recording ────────────────────────────────────
 echo "▶ Phase 4: Audio Recording Test"
 echo "  Recording 3 seconds of audio... (speak something)"
-arecord -D default -f S16_LE -r 16000 -c 1 -t wav -d 3 /tmp/voxctrl_test.wav 2>/dev/null
-if [ -f /tmp/voxctrl_test.wav ] && [ "$(stat -c%s /tmp/voxctrl_test.wav)" -gt 44 ]; then
-    echo "  ✅ Audio recorded successfully ($(stat -c%s /tmp/voxctrl_test.wav) bytes)"
+arecord -D default -f S16_LE -r 16000 -c 1 -t wav -d 3 /tmp/lilt_test.wav 2>/dev/null
+if [ -f /tmp/lilt_test.wav ] && [ "$(stat -c%s /tmp/lilt_test.wav)" -gt 44 ]; then
+    echo "  ✅ Audio recorded successfully ($(stat -c%s /tmp/lilt_test.wav) bytes)"
 else
     echo "  ❌ Audio recording failed"
     exit 1
@@ -74,7 +74,7 @@ if command -v whisper-server >/dev/null 2>&1; then
     SERVER_PID=$!
     sleep 2
 
-    TRANSCRIPT=$(curl -s -F file=@/tmp/voxctrl_test.wav -F temperature=0.0 -F response_format=json http://127.0.0.1:8080/inference 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('text','').strip())" 2>/dev/null)
+    TRANSCRIPT=$(curl -s -F file=@/tmp/lilt_test.wav -F temperature=0.0 -F response_format=json http://127.0.0.1:8080/inference 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('text','').strip())" 2>/dev/null)
     kill $SERVER_PID 2>/dev/null || true
     wait $SERVER_PID 2>/dev/null || true
 
@@ -85,7 +85,7 @@ if command -v whisper-server >/dev/null 2>&1; then
     fi
 else
     echo "  Falling back to whisper-cli test..."
-    TRANSCRIPT=$(whisper-cli -m "$WHISPER_MODEL" -f /tmp/voxctrl_test.wav --no-timestamps --language en 2>/dev/null | grep -v "^whisper_" | grep -v "^system_info" | grep -v "^main:" | tr '\n' ' ' | sed 's/  */ /g' | xargs)
+    TRANSCRIPT=$(whisper-cli -m "$WHISPER_MODEL" -f /tmp/lilt_test.wav --no-timestamps --language en 2>/dev/null | grep -v "^whisper_" | grep -v "^system_info" | grep -v "^main:" | tr '\n' ' ' | sed 's/  */ /g' | xargs)
     if [ -n "$TRANSCRIPT" ]; then
         echo "  ✅ CLI transcription: \"$TRANSCRIPT\""
     else
@@ -96,7 +96,7 @@ echo ""
 
 # ── 6. Test Notification ───────────────────────────────────────
 echo "▶ Phase 6: Desktop Notification"
-notify-send -u normal "VoxCtrl Test" "If you see this, notifications work ✅"
+notify-send -u normal "Lilt Test" "If you see this, notifications work ✅"
 echo "  ✅ Notification sent (check your screen)"
 echo ""
 
@@ -117,7 +117,7 @@ if [ -n "$INPUT_DEVICE" ]; then
     fi
 else
     echo "  ⚠️  Could not auto-detect keyboard device"
-    echo "     You may need to set VOXCTRL_DEVICE manually"
+    echo "     You may need to set LILT_DEVICE manually"
 fi
 echo ""
 
@@ -135,7 +135,7 @@ echo ""
 # ── 9. Dry-Run Daemon ──────────────────────────────────────────
 echo "▶ Phase 9: Daemon Startup (5 second dry-run)"
 cd "$REPO"
-timeout 5s ./voxctrl 2>/dev/null || true
+timeout 5s ./lilt 2>/dev/null || true
 if [ $? -eq 124 ] || [ $? -eq 0 ]; then
     echo "  ✅ Daemon starts without crashing"
 else
@@ -144,21 +144,21 @@ fi
 echo ""
 
 # ── Cleanup ────────────────────────────────────────────────────
-rm -f /tmp/voxctrl_test.wav
+rm -f /tmp/lilt_test.wav
 
 echo "═══════════════════════════════════════════════════════════════"
 echo "  All component tests complete!"
 echo "═══════════════════════════════════════════════════════════════"
 echo ""
 echo "To run the full daemon:"
-echo "  cd $REPO && ./voxctrl"
+echo "  cd $REPO && ./lilt"
 echo ""
 echo "To install as a systemd service:"
 echo "  mkdir -p ~/.config/systemd/user"
-echo "  cp $REPO/deploy/voxctrl.service ~/.config/systemd/user/"
+echo "  cp $REPO/deploy/lilt.service ~/.config/systemd/user/"
 echo "  systemctl --user daemon-reload"
-echo "  systemctl --user enable voxctrl"
-echo "  systemctl --user start voxctrl"
+echo "  systemctl --user enable lilt"
+echo "  systemctl --user start lilt"
 echo ""
 echo "To view logs:"
-echo "  journalctl --user -u voxctrl -f"
+echo "  journalctl --user -u lilt -f"

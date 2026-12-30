@@ -32,9 +32,9 @@ func makeTestRegistry() *Registry {
 			{Name: "next song", Aliases: []string{"next track", "skip", "skip song", "next music"}, Exec: "playerctl next"},
 			{Name: "previous song", Aliases: []string{"previous track", "go back", "last song", "prev track"}, Exec: "playerctl previous"},
 			{Name: "now playing", Aliases: []string{"what song", "current song", "what is playing", "song info"}, Exec: "playerctl metadata --format '{{artist}} — {{title}}'"},
-			{Name: "reload commands", Aliases: []string{"refresh commands", "reload config", "update commands", "refresh config"}, Exec: "pkill -SIGHUP voxctrl"},
-			{Name: "voxctrl status", Aliases: []string{"daemon status", "is voxctrl running", "voice status", "check daemon"}, Exec: "systemctl --user is-active voxctrl"},
-			{Name: "show session log", Aliases: []string{"voice history", "command history", "session history", "what did i say", "recent commands"}, Exec: "sqlite3 ~/.local/share/voxctrl/sessions.db 'SELECT intent FROM sessions ORDER BY id DESC LIMIT 8'"},
+			{Name: "reload commands", Aliases: []string{"refresh commands", "reload config", "update commands", "refresh config"}, Exec: "pkill -SIGHUP lilt"},
+			{Name: "lilt status", Aliases: []string{"daemon status", "is lilt running", "voice status", "check daemon"}, Exec: "systemctl --user is-active lilt"},
+			{Name: "show session log", Aliases: []string{"voice history", "command history", "session history", "what did i say", "recent commands"}, Exec: "sqlite3 ~/.local/share/lilt/sessions.db 'SELECT intent FROM sessions ORDER BY id DESC LIMIT 8'"},
 		},
 	}
 }

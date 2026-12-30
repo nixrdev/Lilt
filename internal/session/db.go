@@ -31,7 +31,7 @@ type Entry struct {
 func NewStore() (*Store, error) {
 	// Implementation for creating a new store
 
-	dir := filepath.Join(os.Getenv("HOME"), ".local", "share", "voxctrl")
+	dir := filepath.Join(os.Getenv("HOME"), ".local", "share", "lilt")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil, err
 	}

@@ -192,7 +192,7 @@ func detectKeyboard() (string, error) {
 		return device, nil
 	}
 
-	return "", fmt.Errorf("no keyboard device found — set VOXCTRL_DEVICE env var manually")
+	return "", fmt.Errorf("no keyboard device found — set LILT_DEVICE env var manually")
 }
 
 // scanInputDevices reads /proc/bus/input/devices to find a keyboard.

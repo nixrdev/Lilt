@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/dawgdevv/voxctrl/internal/executor"
+	"github.com/nixrdev/Lilt/internal/executor"
 
 	"github.com/hbollon/go-edlib"
 )

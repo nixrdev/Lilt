@@ -3,7 +3,7 @@ package intent
 import (
 	"testing"
 
-	"github.com/dawgdevv/voxctrl/internal/executor"
+	"github.com/nixrdev/Lilt/internal/executor"
 )
 
 func TestParserResolveExactMatch(t *testing.T) {

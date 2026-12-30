@@ -7,7 +7,7 @@
 *.dll
 *.so
 *.dylib
-voxctrl
+/lilt
 
 # Test binary, built with `go test -c`
 *.test

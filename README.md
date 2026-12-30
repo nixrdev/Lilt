@@ -1,4 +1,4 @@
-# voxCtrl
+# lilt
 
 A local, always-on voice command daemon for Linux. Press a hotkey, speak a command, watch it execute. No cloud. No internet. No data leaves your machine.
 
@@ -8,7 +8,7 @@ Works on any Linux distribution — Ubuntu, Fedora, Arch, Debian, Manjaro, and m
 
 ## What It Does
 
-VoxCtrl sits silently in the background as a system daemon. When you hold `Ctrl+Alt` and speak, it records your voice, transcribes it locally using Whisper, matches it to a command, and runs it — all in under 1.5 seconds.
+Lilt sits silently in the background as a system daemon. When you hold `Ctrl+Alt` and speak, it records your voice, transcribes it locally using Whisper, matches it to a command, and runs it — all in under 1.5 seconds.
 
 Every interaction is logged to a local SQLite database with full context: what you said, what ran, which window was active, and how long it took.
 
@@ -28,9 +28,9 @@ Hotkey Listener → Audio Capture → Whisper Server → Intent Parser → Comma
                                                                Session Logger (SQLite)
 ```
 
-Each subsystem is a separate Go package with a clean interface. The hotkey listener reads directly from `/dev/input` via evdev — no dependency on X11 or any display server. This is what makes VoxCtrl work identically across all Linux environments.
+Each subsystem is a separate Go package with a clean interface. The hotkey listener reads directly from `/dev/input` via evdev — no dependency on X11 or any display server. This is what makes Lilt work identically across all Linux environments.
 
-> **Note on STT latency:** VoxCtrl starts a `whisper-server` on startup and keeps the model resident in RAM. Audio is sent over HTTP for transcription — no per-command model reload. If the server binary is missing, it automatically falls back to `whisper-cli` (slower but works).
+> **Note on STT latency:** Lilt starts a `whisper-server` on startup and keeps the model resident in RAM. Audio is sent over HTTP for transcription — no per-command model reload. If the server binary is missing, it automatically falls back to `whisper-cli` (slower but works).
 
 ---
 
@@ -68,7 +68,7 @@ Commands are fuzzy-matched, so `"hey open spotify"` and `"launch browser"` both 
 
 ## What Gets Logged
 
-Every command creates a record in `~/.local/share/voxctrl/sessions.db`:
+Every command creates a record in `~/.local/share/lilt/sessions.db`:
 
 | Field | Example |
 |---|---|
@@ -162,28 +162,28 @@ sudo cp models/ggml-base.en.bin /usr/local/share/whisper/ggml-base.en.bin
 cd ..
 ```
 
-**Step 4 — Build and install VoxCtrl**
+**Step 4 — Build and install Lilt**
 
 ```bash
-git clone https://github.com/yourusername/voxctrl
-cd voxctrl
-go build -o voxctrl ./cmd/voxctrl
-sudo cp voxctrl /usr/local/bin/voxctrl
+git clone https://github.com/nixrdev/Lilt.git
+cd Lilt
+go build -o lilt ./cmd/lilt
+sudo cp lilt /usr/local/bin/lilt
 ```
 
 **Step 5 — Install as a systemd user service**
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp deploy/voxctrl.service ~/.config/systemd/user/
-systemctl --user enable voxctrl
-systemctl --user start voxctrl
+cp deploy/lilt.service ~/.config/systemd/user/
+systemctl --user enable lilt
+systemctl --user start lilt
 ```
 
 The daemon starts automatically on every login. View logs with:
 
 ```bash
-journalctl --user -u voxctrl -f
+journalctl --user -u lilt -f
 ```
 
 ---
@@ -203,7 +203,7 @@ journalctl --user -u voxctrl -f
 | openSUSE | ✅ | ✅ | |
 | Raspberry Pi OS | ✅ | ✅ | ARM build supported |
 
-VoxCtrl uses evdev (`/dev/input`) for hotkey detection — it has no dependency on X11 or any specific display server.
+Lilt uses evdev (`/dev/input`) for hotkey detection — it has no dependency on X11 or any specific display server.
 
 ---
 
@@ -228,8 +228,8 @@ Add a new entry, save the file — the daemon hot-reloads it within 2 seconds. N
 ## Project Structure
 
 ```
-voxctrl/
-├── cmd/voxctrl/main.go          # Daemon entry point — pipeline wiring
+Lilt/
+├── cmd/lilt/main.go             # Daemon entry point — pipeline wiring
 ├── internal/
 │   ├── hotkey/                  # evdev-based global hotkey listener
 │   ├── audio/                   # Microphone capture via arecord
@@ -239,7 +239,7 @@ voxctrl/
 │   ├── session/                 # SQLite session logging
 │   └── tray/                    # System tray icon + log viewer
 ├── config/commands.yaml         # Command definitions
-└── deploy/voxctrl.service       # systemd unit file
+└── deploy/lilt.service          # systemd unit file
 ```
 
 ---
@@ -259,4 +259,4 @@ voxctrl/
 
 ---
 
-*VoxCtrl v1.0 — built to be extended.*
+*Lilt v1.0 — built to be extended.*

@@ -32,9 +32,9 @@ type Tray struct {
 
 // New creates the tray manager, generating icons and opening the log file.
 func New() *Tray {
-	dir := filepath.Join(os.Getenv("HOME"), ".local", "share", "voxctrl")
+	dir := filepath.Join(os.Getenv("HOME"), ".local", "share", "lilt")
 	_ = os.MkdirAll(dir, 0755)
-	logPath := filepath.Join(dir, "voxctrl.log")
+	logPath := filepath.Join(dir, "lilt.log")
 
 	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
@@ -88,7 +88,7 @@ func (t *Tray) Logf(format string, args ...interface{}) {
 func (t *Tray) Idle() {
 	if t.statusItem != nil {
 		systray.SetIcon(t.greyIcon)
-		systray.SetTooltip("VoxCtrl — Idle")
+		systray.SetTooltip("Lilt — Idle")
 		t.statusItem.SetTitle("Status: Idle")
 	}
 }
@@ -97,7 +97,7 @@ func (t *Tray) Idle() {
 func (t *Tray) Active() {
 	if t.statusItem != nil {
 		systray.SetIcon(t.whiteIcon)
-		systray.SetTooltip("VoxCtrl — Listening...")
+		systray.SetTooltip("Lilt — Listening...")
 		t.statusItem.SetTitle("Status: Listening...")
 	}
 	t.Logf("Listening...")
@@ -107,7 +107,7 @@ func (t *Tray) Active() {
 func (t *Tray) Success(msg string) {
 	if t.statusItem != nil {
 		systray.SetIcon(t.greenIcon)
-		systray.SetTooltip("VoxCtrl — Success: " + msg)
+		systray.SetTooltip("Lilt — Success: " + msg)
 		t.statusItem.SetTitle("Status: " + msg)
 	}
 	t.Logf("SUCCESS: %s", msg)
@@ -118,7 +118,7 @@ func (t *Tray) Success(msg string) {
 func (t *Tray) Error(msg string) {
 	if t.statusItem != nil {
 		systray.SetIcon(t.redIcon)
-		systray.SetTooltip("VoxCtrl — Error: " + msg)
+		systray.SetTooltip("Lilt — Error: " + msg)
 		t.statusItem.SetTitle("Status: " + truncate(msg, 40))
 	}
 	t.Logf("ERROR: %s", msg)
@@ -140,7 +140,7 @@ func (t *Tray) revertToIdle(after time.Duration) {
 // onReady is called by systray when the tray icon is ready to be drawn.
 func (t *Tray) onReady() {
 	systray.SetIcon(t.greyIcon)
-	systray.SetTooltip("VoxCtrl — Voice Command Daemon")
+	systray.SetTooltip("Lilt — Voice Command Daemon")
 	systray.SetTitle("Vox")
 
 	t.statusItem = systray.AddMenuItem("Status: Idle", "")
@@ -167,7 +167,7 @@ func (t *Tray) onReady() {
 	}()
 
 	systray.AddSeparator()
-	mQuit := systray.AddMenuItem("Quit", "Shutdown VoxCtrl")
+	mQuit := systray.AddMenuItem("Quit", "Shutdown Lilt")
 	go func() {
 		for range mQuit.ClickedCh {
 			systray.Quit()

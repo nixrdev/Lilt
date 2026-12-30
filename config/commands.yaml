@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# VoxCtrl — Command Registry
+# Lilt — Command Registry
 # ─────────────────────────────────────────────────────────────────────────────
 #
 # Structure of each entry:
@@ -252,7 +252,7 @@
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# VOXCTRL SELF-MANAGEMENT
+# LILT SELF-MANAGEMENT
 # ═════════════════════════════════════════════════════════════════════════════
 
 - name: reload commands
@@ -261,15 +261,15 @@
     - reload config
     - update commands
     - refresh config
-  exec: "pkill -SIGHUP voxctrl"
+  exec: "pkill -SIGHUP lilt"
 
-- name: voxctrl status
+- name: lilt status
   aliases:
     - daemon status
-    - is voxctrl running
+    - is lilt running
     - voice status
     - check daemon
-  exec: "systemctl --user is-active voxctrl"
+  exec: "systemctl --user is-active lilt"
 
 - name: show session log
   aliases:
@@ -278,4 +278,4 @@
     - session history
     - what did i say
     - recent commands
-  exec: "sqlite3 ~/.local/share/voxctrl/sessions.db 'SELECT intent FROM sessions ORDER BY id DESC LIMIT 8'"
+  exec: "sqlite3 ~/.local/share/lilt/sessions.db 'SELECT intent FROM sessions ORDER BY id DESC LIMIT 8'"

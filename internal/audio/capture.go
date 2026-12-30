@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	wavPath     = "/tmp/voxctrl_input.wav"
+	wavPath     = "/tmp/lilt_input.wav"
 	sampleRate  = 16000 // Hz — Whisper expects 16kHz
 	channels    = 1     // mono
 	bitDepth    = "S16_LE"
