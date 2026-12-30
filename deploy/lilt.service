@@ -1,14 +1,11 @@
 [Unit]
-Description=Lilt — Local Voice Command Daemon
-After=graphical-session.target
+Description=Lilt local dictation
+PartOf=graphical-session.target
 
 [Service]
-Type=simple
 ExecStart=/usr/local/bin/lilt
 Restart=on-failure
 RestartSec=5
-Environment="HOME=%h"
-Environment="XDG_RUNTIME_DIR=/run/user/%U"
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target

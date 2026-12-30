@@ -1,262 +1,40 @@
-# lilt
+# Lilt
 
-A local, always-on voice command daemon for Linux. Press a hotkey, speak a command, watch it execute. No cloud. No internet. No data leaves your machine.
+Lilt is a local push-to-talk transcriber for Linux. Run it in a terminal, hold **Ctrl+Alt**, speak in English, and release either modifier. The daemon prints the finished sentence to stdout. Its pipeline ends there.
 
-Works on any Linux distribution — Ubuntu, Fedora, Arch, Debian, Manjaro, and more. Compatible with both X11 and Wayland.
+## Run
 
----
-
-## What It Does
-
-Lilt sits silently in the background as a system daemon. When you hold `Ctrl+Alt` and speak, it records your voice, transcribes it locally using Whisper, matches it to a command, and runs it — all in under 1.5 seconds.
-
-Every interaction is logged to a local SQLite database with full context: what you said, what ran, which window was active, and how long it took.
-
----
-
-## How It Works
-
-```
-Hold Ctrl+Alt  →  speak  →  release  →  command executes
-```
-
-Internally, five subsystems chain together via Go channels:
-
-```
-Hotkey Listener → Audio Capture → Whisper Server → Intent Parser → Command Executor
-                                    (HTTP, resident)                     ↓
-                                                               Session Logger (SQLite)
-```
-
-Each subsystem is a separate Go package with a clean interface. The hotkey listener reads directly from `/dev/input` via evdev — no dependency on X11 or any display server. This is what makes Lilt work identically across all Linux environments.
-
-> **Note on STT latency:** Lilt starts a `whisper-server` on startup and keeps the model resident in RAM. Audio is sent over HTTP for transcription — no per-command model reload. If the server binary is missing, it automatically falls back to `whisper-cli` (slower but works).
-
----
-
-## What You Can Say
-
-**System**
-- `"lock screen"` — locks the session
-- `"volume up"` / `"volume down"` — adjusts system volume
-- `"mute"` — toggles mute
-- `"take screenshot"` — captures the screen
-- `"screenshot area"` — captures a selected region
-
-**Apps**
-- `"open terminal"` — opens a new terminal window
-- `"open browser"` — launches Firefox
-- `"open files"` — opens the file manager
-- `"open calendar"` — opens the calendar
-- `"open calculator"` — opens the calculator
-
-**Spotify / Media**
-- `"open spotify"` — launches Spotify
-- `"play music"` / `"pause music"` — controls playback
-- `"next song"` / `"previous song"` — skips tracks
-- `"now playing"` — shows the current artist and title
-
-**System Info**
-- `"show ip"` — displays your local IP
-- `"show memory"` — shows RAM usage
-- `"show disk usage"` — shows disk space
-- `"show uptime"` — shows how long the system has been running
-
-Commands are fuzzy-matched, so `"hey open spotify"` and `"launch browser"` both work. All commands are defined in `config/commands.yaml` — edit the file and changes take effect immediately without restarting the daemon.
-
----
-
-## What Gets Logged
-
-Every command creates a record in `~/.local/share/lilt/sessions.db`:
-
-| Field | Example |
-|---|---|
-| Transcript | `"open spotify"` |
-| Matched intent | `open spotify` |
-| Match confidence | `0.94` |
-| Result | `success` |
-| Active window | `Terminal` |
-| Pipeline latency | `1243ms` |
-
----
-
-## Resource Usage
-
-Measured on a standard Linux machine with no GPU:
-
-| State | Memory |
-|---|---|
-| Idle (model loaded, waiting) | ~188 MB total |
-| Peak (during transcription) | ~316 MB for ~1.4 seconds |
-| CPU at idle | near zero (event-driven) |
-
-The Whisper model loads once at startup and stays resident. There is no per-command reload cost.
-
----
-
-## Requirements
-
-**System**
-
-| Requirement | Purpose |
-|---|---|
-| Linux kernel 4.x+ | evdev input support |
-| ALSA or PipeWire | Microphone capture |
-| GTK3 + Ayatana AppIndicator Glib | System tray icon (ships with GNOME, KDE, XFCE) |
-| User in `input` group | Read from `/dev/input` for hotkey detection |
-
-**Tools**
-
-| Tool | Install |
-|---|---|
-| Go 1.21+ | See below |
-| whisper-cli / whisper-server | Build from [whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
-| arecord | `alsa-utils` package |
-| ffmpeg | `ffmpeg` package |
-
-**Build dependency**
-
-| Package | Install |
-|---|---|
-| `libayatana-appindicator-glib-dev` | `sudo apt install libayatana-appindicator-glib-dev` |
-
----
-
-## Installation
-
-**Step 1 — Install system dependencies**
+Install Go 1.25 or newer and ALSA’s `arecord` (`alsa-utils`). First-time model setup also needs stable Rust, Cargo, Git, curl, gzip, and sha256sum.
 
 ```bash
-# Debian / Ubuntu
-sudo apt install -y golang-go alsa-utils libayatana-appindicator-glib-dev ffmpeg build-essential cmake git
-
-# Fedora / RHEL
-sudo dnf install -y golang alsa-utils libayatana-appindicator-glib-devel ffmpeg cmake git gcc gcc-c++
-
-# Arch / Manjaro
-sudo pacman -S go alsa-utils libayatana-appindicator-glib ffmpeg cmake git base-devel
-
-# openSUSE
-sudo zypper install go alsa-utils libayatana-appindicator-glib-devel ffmpeg cmake git gcc
-```
-
-**Step 2 — Add yourself to the input group** (required for hotkey detection)
-
-```bash
-sudo usermod -aG input $USER
-# Log out and back in for this to take effect
-```
-
-**Step 3 — Build and install whisper.cpp**
-
-```bash
-git clone https://github.com/ggml-org/whisper.cpp.git
-cd whisper.cpp
-cmake -B build && cmake --build build -j$(nproc) --config Release
-bash models/download-ggml-model.sh base.en
-sudo mkdir -p /usr/local/share/whisper
-sudo cp ./build/bin/whisper-cli /usr/local/bin/whisper-cli
-sudo cp ./build/bin/whisper-server /usr/local/bin/whisper-server
-sudo cp models/ggml-base.en.bin /usr/local/share/whisper/ggml-base.en.bin
-cd ..
-```
-
-**Step 4 — Build and install Lilt**
-
-```bash
-git clone https://github.com/nixrdev/Lilt.git
-cd Lilt
+bash scripts/setup-tinyasr.sh
 go build -o lilt ./cmd/lilt
-sudo cp lilt /usr/local/bin/lilt
+./lilt
 ```
 
-**Step 5 — Install as a systemd user service**
+Setup installs the TinyASR library, English-capable model, and voice activity detector. Subsequent launches use the local files offline. Each hold captures up to five minutes of mono audio into a private temporary directory. Lilt deletes the WAV after processing. The system tray shows recording status and provides a Quit action.
+
+To transcribe an existing 16 kHz mono signed 16-bit PCM WAV:
 
 ```bash
-mkdir -p ~/.config/systemd/user
-cp deploy/lilt.service ~/.config/systemd/user/
-systemctl --user enable lilt
-systemctl --user start lilt
+./lilt --transcribe recording.wav
 ```
 
-The daemon starts automatically on every login. View logs with:
+## Devices and permissions
 
-```bash
-journalctl --user -u lilt -f
-```
+The process running Lilt needs read access to its keyboard under `/dev/input`. If the keyboard belongs to the `input` group, add your account once with `sudo usermod -aG input "$USER"`. Check `id -nG` in the terminal that launches Lilt after logging back in. If your desktop inherited old groups from a persistent systemd user manager, a reboot refreshes them. On systems with util-linux newgrp, `newgrp input -c './lilt'` activates the group for one launch.
 
----
-
-## Distro Compatibility
-
-| Distro | X11 | Wayland | Notes |
-|---|---|---|---|
-| Ubuntu 20.04 | ✅ | ✅ | |
-| Ubuntu 22.04+ | ✅ | ✅ | |
-| Debian 11 / 12 | ✅ | ✅ | |
-| Fedora 38+ | ✅ | ✅ | |
-| Arch Linux | ✅ | ✅ | |
-| Manjaro | ✅ | ✅ | |
-| Linux Mint | ✅ | ✅ | |
-| Pop!\_OS | ✅ | ✅ | |
-| openSUSE | ✅ | ✅ | |
-| Raspberry Pi OS | ✅ | ✅ | ARM build supported |
-
-Lilt uses evdev (`/dev/input`) for hotkey detection — it has no dependency on X11 or any specific display server.
-
----
-
-## Configuration
-
-All commands live in `config/commands.yaml`:
-
-```yaml
-- name: open spotify
-  aliases: ["launch spotify", "play music", "open music"]
-  exec: "spotify &"
-
-- name: take screenshot
-  aliases: ["screenshot", "capture screen"]
-  exec: "gnome-screenshot &"
-```
-
-Add a new entry, save the file — the daemon hot-reloads it within 2 seconds. No restart needed.
-
----
-
-## Project Structure
-
-```
-Lilt/
-├── cmd/lilt/main.go             # Daemon entry point — pipeline wiring
-├── internal/
-│   ├── hotkey/                  # evdev-based global hotkey listener
-│   ├── audio/                   # Microphone capture via arecord
-│   ├── stt/                     # Whisper transcription
-│   ├── intent/                  # Fuzzy command matching + YAML registry
-│   ├── executor/                # Action interface + shell command runner
-│   ├── session/                 # SQLite session logging
-│   └── tray/                    # System tray icon + log viewer
-├── config/commands.yaml         # Command definitions
-└── deploy/lilt.service          # systemd unit file
-```
-
----
-
-## Stack
-
-| Layer | Technology |
+| Variable | Default |
 |---|---|
-| Language | Go |
-| Speech-to-text | whisper.cpp server (HTTP, model stays resident) |
-| Hotkey detection | evdev (kernel input, X11 + Wayland) |
-| Audio capture | arecord (ALSA) |
-| Command matching | Fuzzy search (Levenshtein distance) |
-| Session storage | SQLite |
-| System tray | GTK / Ayatana AppIndicator (native Go) |
-| Service management | systemd user service |
+| `LILT_DEVICE` | Auto-detected evdev keyboard. Set to a device path to select another keyboard. |
+| `LILT_ALSA_DEVICE` | `default`. Use `arecord -L` to list capture choices. |
+| `LILT_TINYASR_DIR` | `~/.local/share/lilt/tinyasr`. Set for both setup and daemon when using another directory. |
+| `LILT_MODEL` | `en-ru-uk.tzf` in the TinyASR directory. An override must support English. |
 
----
+## Tests
 
-*Lilt v1.0 — built to be extended.*
+`go test ./...` runs the hardware-independent suite. Run `bash scripts/test.sh` from a Linux graphical session to build Lilt, record three seconds from your microphone, transcribe that clip, and check daemon startup.
+
+## Optional user service
+
+Install the binary at `/usr/local/bin/lilt`, copy `deploy/lilt.service` to `~/.config/systemd/user/`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now lilt.service`. Under systemd, stdout goes to the user journal, including transcript text. View it with `journalctl --user -u lilt -f`.

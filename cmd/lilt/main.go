@@ -1,195 +1,97 @@
 package main
 
 import (
+	"context"
+	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
-	"runtime"
-	"strconv"
+	"path/filepath"
 	"syscall"
 
 	"github.com/nixrdev/Lilt/internal/audio"
-	"github.com/nixrdev/Lilt/internal/executor"
 	"github.com/nixrdev/Lilt/internal/hotkey"
-	"github.com/nixrdev/Lilt/internal/intent"
-	"github.com/nixrdev/Lilt/internal/session"
 	"github.com/nixrdev/Lilt/internal/stt"
 	"github.com/nixrdev/Lilt/internal/tray"
 )
 
 func main() {
-	log.Println("[Lilt] Starting daemon...")
-
-	// ── Config from environment ──────────────────────────────────────────────
-	inputDevice := os.Getenv("LILT_DEVICE")
-	alsaDevice := os.Getenv("LILT_ALSA_DEVICE")
-
-	// ── System Tray (replaces notify-send) ───────────────────────────────────
-	trayMgr := tray.New()
-	go trayMgr.Run()
-
-	// ── Initialize subsystems ────────────────────────────────────────────────
-	store, err := session.NewStore()
-	if err != nil {
-		log.Fatalf("[Lilt] Failed to init session store: %v", err)
+	wav := flag.String("transcribe", "", "print the transcript of a 16 kHz mono PCM WAV and exit")
+	flag.Parse()
+	if err := run(*wav); err != nil {
+		log.Fatal(err)
 	}
-	defer store.Close()
-
-	registry, err := intent.NewRegistry("config/commands.yaml")
-	if err != nil {
-		log.Fatalf("[Lilt] Failed to load command registry: %v", err)
-	}
-
-	parser := intent.NewParser(registry)
-	runner := executor.NewRunner(trayMgr)
-
-	// ── Transcriber: prefer resident whisper-server, fall back to CLI ─────────
-	modelPath := envWithDefault("LILT_MODEL", "/usr/local/share/whisper/ggml-base.en.bin")
-	threads := envIntWithDefault("LILT_WHISPER_THREADS", runtime.NumCPU())
-	beamSize := envIntWithDefault("LILT_WHISPER_BEAM", 1)
-	gpuLayers := envIntWithDefault("LILT_GPU_LAYERS", 0)
-
-	var transcriber stt.Transcriber
-
-	serverWhisper := stt.NewServerWhisper(modelPath, "", threads, beamSize, gpuLayers)
-	if err := serverWhisper.Start(); err != nil {
-		log.Printf("[stt] Server mode unavailable (%v), falling back to whisper-cli", err)
-		trayMgr.Logf("STT: falling back to whisper-cli (server unavailable)")
-		transcriber = stt.NewWhisper(modelPath, threads, beamSize)
-	} else {
-		log.Printf("[stt] Whisper server ready on :8080 (threads=%d beam=%d gpu-layers=%d)", threads, beamSize, gpuLayers)
-		trayMgr.Logf("STT: whisper-server ready on :8080")
-		transcriber = serverWhisper
-		defer serverWhisper.Stop()
-	}
-
-	recorder := audio.NewRecorder(alsaDevice)
-
-	// ── Channels — the pipeline backbone ─────────────────────────────────────
-	hotkeyPress := make(chan bool, 1)
-	hotkeyRelease := make(chan bool, 1)
-	audioReady := make(chan string, 3)
-	transcript := make(chan string, 3)
-	actionReady := make(chan executor.Action, 10)
-
-	// ── Hotkey listener ───────────────────────────────────────────────────────
-	hk, err := hotkey.NewListener(hotkeyPress, hotkeyRelease, inputDevice)
-	if err != nil {
-		log.Fatalf("[Lilt] Hotkey init failed: %v\n"+
-			"Hint: make sure you are in the 'input' group:\n"+
-			"  sudo usermod -aG input $USER  (then log out and back in)\n"+
-			"Or set LILT_DEVICE=/dev/input/eventX manually.", err)
-	}
-	go hk.Listen()
-
-	// ── Stage 1: Audio capture ────────────────────────────────────────────────
-	go func() {
-		for {
-			<-hotkeyPress
-			log.Println("[audio] Hotkey pressed — starting capture")
-			trayMgr.Active()
-
-			wavPath, err := recorder.Record(hotkeyRelease)
-			if err != nil {
-				log.Printf("[audio] Capture error: %v", err)
-				trayMgr.Error("Audio capture failed: " + err.Error())
-				continue
-			}
-
-			select {
-			case audioReady <- wavPath:
-			default:
-				log.Println("[audio] STT stage busy — dropping audio")
-				trayMgr.Error("Still processing previous command")
-			}
-		}
-	}()
-
-	// ── Stage 2: Speech-to-text ───────────────────────────────────────────────
-	go func() {
-		for wavPath := range audioReady {
-			log.Println("[stt] Transcribing...")
-
-			text, err := transcriber.Transcribe(wavPath)
-			if err != nil {
-				log.Printf("[stt] Error: %v", err)
-				trayMgr.Error("Transcription failed")
-				continue
-			}
-
-			if text == "" {
-				log.Println("[stt] Empty transcript — nothing spoken?")
-				trayMgr.Info("Didn't catch that — try again")
-				continue
-			}
-
-			log.Printf("[stt] Transcript: %q", text)
-
-			select {
-			case transcript <- text:
-			default:
-				log.Println("[stt] Intent stage busy — dropping transcript")
-			}
-		}
-	}()
-
-	// ── Stage 3: Intent resolution ────────────────────────────────────────────
-	go func() {
-		for text := range transcript {
-			action, confidence, err := parser.Resolve(text)
-			if err != nil {
-				log.Printf("[intent] No match for %q", text)
-				trayMgr.Error("Not recognised: \"" + text + "\"")
-				continue
-			}
-
-			log.Printf("[intent] Matched %q → %q (confidence=%.2f)", text, action.Name(), confidence)
-
-			// Blocking send — never drop a matched command.
-			actionReady <- action
-		}
-	}()
-
-	// ── Stage 4: Execution + session logging ──────────────────────────────────
-	go func() {
-		for action := range actionReady {
-			entry := store.NewEntry(action.Name())
-			err := runner.Run(action)
-			entry.Finish(err)
-
-			if logErr := store.Save(entry); logErr != nil {
-				log.Printf("[session] Failed to log entry: %v", logErr)
-			}
-		}
-	}()
-
-	// ── Ready ─────────────────────────────────────────────────────────────────
-	trayMgr.Logf("Lilt ready — hold Ctrl+Alt to speak")
-	log.Println("[Lilt] Daemon running. Ctrl+C to stop.")
-
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-
-	select {
-	case <-sig:
-	case <-trayMgr.WaitForQuit():
-	}
-
-	log.Println("[Lilt] Shutting down.")
 }
 
-func envWithDefault(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+func run(wav string) error {
+	model, err := stt.Open()
+	if err != nil {
+		return err
 	}
-	return def
-}
+	defer model.Close()
+	if wav != "" {
+		text, err := model.Transcribe(wav)
+		if err == nil {
+			fmt.Println(text)
+		}
+		return err
+	}
 
-func envIntWithDefault(key string, def int) int {
-	if v := os.Getenv(key); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			return n
+	// arecord may recreate its output file. Keep it inside a 0700 directory.
+	dir, err := os.MkdirTemp("", "lilt-dictation-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "speech.wav")
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	status := tray.New()
+	status.Idle()
+	go status.Run(stop)
+	recorder := audio.NewRecorder(os.Getenv("LILT_ALSA_DEVICE"))
+
+	holds := make(chan hotkey.Hold)
+	listenerDone := make(chan error, 1)
+	go func() { listenerDone <- hotkey.Listen(ctx, os.Getenv("LILT_DEVICE"), holds) }()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-listenerDone:
+			return err
+		case released := <-holds:
+			if err := dictate(ctx, released, path, recorder, model, status); err != nil && ctx.Err() == nil {
+				log.Print(err)
+				status.Error(err.Error())
+			}
 		}
 	}
-	return def
+}
+
+func dictate(ctx context.Context, released hotkey.Hold, path string, recorder *audio.Recorder, model *stt.TinyASR, status *tray.Tray) error {
+	defer func() {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			log.Printf("[audio] Remove recording: %v", err)
+		}
+	}()
+	status.Recording()
+	if err := recorder.Record(ctx, released, path); err != nil {
+		return fmt.Errorf("Recording stopped: %w", err)
+	}
+	status.Transcribing()
+	text, err := model.Transcribe(path)
+	if err != nil {
+		return fmt.Errorf("Transcription failed: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if text != "" {
+		fmt.Println(text)
+	}
+	status.Idle()
+	return nil
 }

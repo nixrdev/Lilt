@@ -1,12 +1,15 @@
 package hotkey
 
 import (
+	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -26,9 +29,9 @@ const (
 	keyPress   = 1 // value: key pressed
 	keyRelease = 0 // value: key released
 
-	keyLeftAlt  = 56
-	keyRightAlt = 100
-	keyLeftCtrl = 29
+	keyLeftAlt   = 56
+	keyRightAlt  = 100
+	keyLeftCtrl  = 29
 	keyRightCtrl = 97
 
 	// Current hotkey: Ctrl + Alt (hold both to activate, release either to stop).
@@ -36,120 +39,96 @@ const (
 	// edit handleEvent below.
 )
 
-// Listener watches /dev/input for the global hotkey and signals press/release.
-// Uses evdev — works on X11, Wayland, and any Linux environment.
-type Listener struct {
-	press      chan<- bool
-	release    chan<- bool
-	devicePath string // path to keyboard device e.g. /dev/input/event3
+// Hold closes when the Ctrl+Alt chord is released.
+type Hold <-chan struct{}
 
-	// internal state
-	ctrlHeld bool
-	altHeld  bool
-	active   bool // true while hotkey is being held
-}
-
-// NewListener creates a Listener. If devicePath is empty, it auto-detects
-// the first keyboard device under /dev/input/by-path or /dev/input/by-id.
-func NewListener(press, release chan<- bool, devicePath string) (*Listener, error) {
-	if devicePath == "" {
-		detected, err := detectKeyboard()
-		if err != nil {
-			return nil, fmt.Errorf("hotkey: keyboard detection failed: %w", err)
+// Listen tracks one physical keyboard. Reopening a disconnected device starts
+// with fresh modifier state and lets auto-detection pick up a new event number.
+func Listen(ctx context.Context, device string, holds chan<- Hold) error {
+	var connected bool
+	for ctx.Err() == nil {
+		path := device
+		var err error
+		if path == "" {
+			path, err = detectKeyboard()
 		}
-		devicePath = detected
-	}
-	log.Printf("[hotkey] Using input device: %s", devicePath)
-	return &Listener{
-		press:      press,
-		release:    release,
-		devicePath: devicePath,
-	}, nil
-}
-
-// Listen opens the input device and blocks, reading events forever.
-// Call in a goroutine: go listener.Listen()
-func (l *Listener) Listen() {
-	for {
-		if err := l.readLoop(); err != nil {
-			log.Printf("[hotkey] Read loop error: %v — retrying in 2s", err)
-			time.Sleep(2 * time.Second)
-		}
-	}
-}
-
-// readLoop opens the device file and processes events until an error occurs.
-func (l *Listener) readLoop() error {
-	f, err := os.Open(l.devicePath)
-	if err != nil {
-		return fmt.Errorf("open device %s: %w", l.devicePath, err)
-	}
-	defer f.Close()
-
-	log.Printf("[hotkey] Listening on %s (Ctrl+Alt to activate)", l.devicePath)
-
-	var ev inputEvent
-	for {
-		// Each input_event is exactly 24 bytes on 64-bit Linux.
-		if err := binary.Read(f, binary.LittleEndian, &ev); err != nil {
-			return fmt.Errorf("read event: %w", err)
-		}
-
-		// We only care about key events (type == EV_KEY)
-		if ev.Type != evKey {
-			continue
-		}
-
-		l.handleEvent(ev.Code, ev.Value)
-	}
-}
-
-// handleEvent updates modifier state and fires press/release signals.
-// The hotkey is Ctrl+Alt: hold both modifiers to activate, release either to stop.
-func (l *Listener) handleEvent(code uint16, value int32) {
-	isPress := (value == keyPress || value == 2) // 2 = auto-repeat
-
-	// Track Ctrl modifier (left or right Ctrl)
-	if code == keyLeftCtrl || code == keyRightCtrl {
-		l.ctrlHeld = isPress
-
-		// If Ctrl is released while hotkey is active, treat as hotkey release.
-		if value == keyRelease && l.active {
-			l.active = false
-			log.Println("[hotkey] Ctrl released — stopping voice input")
-			select {
-			case l.release <- true:
-			default:
+		if err == nil {
+			var f *os.File
+			f, err = os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+			if err == nil {
+				connected = true
+				log.Printf("[hotkey] Listening on %s (Ctrl+Alt to dictate)", path)
+				// Opening evdev nonblocking lets Close interrupt Go's pollable read.
+				stop := context.AfterFunc(ctx, func() { f.Close() })
+				err = readEvents(f, holds)
+				stop()
+				f.Close()
 			}
-			return
 		}
-	}
-
-	// Track Alt modifier (left or right Alt)
-	if code == keyLeftAlt || code == keyRightAlt {
-		l.altHeld = isPress
-
-		// If Alt is released while hotkey is active, treat as hotkey release.
-		if value == keyRelease && l.active {
-			l.active = false
-			log.Println("[hotkey] Alt released — stopping voice input")
-			select {
-			case l.release <- true:
-			default:
-			}
-			return
+		if ctx.Err() != nil {
+			break
 		}
-	}
-
-	// Activate when both modifiers are held.
-	if l.ctrlHeld && l.altHeld && !l.active {
-		l.active = true
-		log.Println("[hotkey] Ctrl+Alt pressed — activating voice input")
+		if errors.Is(err, os.ErrPermission) {
+			return fmt.Errorf("%w (the running session needs read access; check id -nG for input)", err)
+		}
+		if !connected {
+			return err
+		}
+		log.Printf("[hotkey] %v; reconnecting in 2s", err)
 		select {
-		case l.press <- true:
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
+	}
+	return nil
+}
+
+type chord struct {
+	keys    map[uint16]bool
+	release chan struct{}
+}
+
+func readEvents(f *os.File, holds chan<- Hold) error {
+	c := chord{keys: make(map[uint16]bool)}
+	defer c.stop()
+	for {
+		var ev inputEvent
+		if err := binary.Read(f, binary.LittleEndian, &ev); err != nil {
+			return err
+		}
+		if ev.Type == evKey {
+			c.handleEvent(ev.Code, ev.Value, holds)
+		}
+	}
+}
+
+func (c *chord) stop() {
+	if c.release != nil {
+		close(c.release)
+		c.release = nil
+	}
+}
+
+func (c *chord) handleEvent(code uint16, value int32, holds chan<- Hold) {
+	switch code {
+	case keyLeftAlt, keyRightAlt, keyLeftCtrl, keyRightCtrl:
+	default:
+		return
+	}
+	if value != keyPress && value != keyRelease {
+		return
+	}
+	c.keys[code] = value == keyPress
+	if !(c.keys[keyLeftCtrl] || c.keys[keyRightCtrl]) || !(c.keys[keyLeftAlt] || c.keys[keyRightAlt]) {
+		c.stop()
+		return
+	}
+	if c.release == nil {
+		c.release = make(chan struct{})
+		select {
+		case holds <- c.release:
 		default:
-			log.Println("[hotkey] Pipeline busy, ignoring press")
-			l.active = false
+			log.Print("[hotkey] Still processing the previous dictation")
 		}
 	}
 }

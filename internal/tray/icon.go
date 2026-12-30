@@ -202,18 +202,7 @@ func generateActiveIcon(size int) []byte {
 	)
 }
 
-// generateSuccessIcon — dark forest bg, vivid green mic.
-// State: command matched and executed successfully.
-func generateSuccessIcon(size int) []byte {
-	return renderMicIcon(size,
-		color.RGBA{10, 26, 14, 245},   // dark forest bg
-		color.RGBA{72, 199, 100, 255}, // vivid green mic body
-		color.RGBA{48, 160, 74, 255},  // deeper green arc/stand
-	)
-}
-
 // generateErrorIcon — dark crimson bg, red mic.
-// State: transcription failed, no command matched, or execution error.
 func generateErrorIcon(size int) []byte {
 	return renderMicIcon(size,
 		color.RGBA{28, 10, 12, 245},  // dark crimson bg
